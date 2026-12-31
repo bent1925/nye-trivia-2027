@@ -105,6 +105,16 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/host/login':
      require(hmac.compare_digest(str(b.get('password','')),KEY),'Wrong password.',401)
      return self.reply(200,{'ok':True},cookie='host='+signature())
+    if path=='/api/host/remove':
+     require(self.host(),'Host login required',401)
+     name=b.get('name');require(isinstance(name,str) and bool(name),'Player name required.')
+     def remove(s):
+      require(not s['closed'],'The quiz is closed.',409)
+      token=next((k for k,p in s['players'].items() if p['name']==name),None)
+      require(token is not None,'Player not found.',404)
+      del s['players'][token]
+      return {'ok':True}
+     return self.reply(200,state(remove,True))
     if path=='/api/host/close':
      require(self.host(),'Host login required',401)
      return self.reply(200,state(lambda s:(s.update(closed=True) or {'closed':True}),True))
