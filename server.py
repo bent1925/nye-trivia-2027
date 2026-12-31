@@ -71,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if method=='GET' and path in ('/','/host','/results'):
     return self.reply(200,(ROOT/'public/index.html').read_bytes(),'text/html; charset=utf-8')
+   if method=='GET' and path=='/chewy.woff2':
+    return self.reply(200,(ROOT/'public/chewy.woff2').read_bytes(),'font/woff2')
    if method=='GET' and path in ('/app.js','/style.css'):
     return self.reply(200,(ROOT/'public'/path[1:]).read_bytes(), 'application/javascript' if path.endswith('js') else 'text/css')
    if method=='GET' and path=='/healthz':
