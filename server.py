@@ -112,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/host':
     require(self.host(),'Host login required',401)
     def host_state(s):
-     return {'closed':s['closed'],'players':[{'name':p['name'],'answered':len(p['answers']),'submitted':p['submitted'],'score':points(p) if p['submitted'] else None} for p in s['players'].values()],'leaderboard':leaderboard(s),'questions':BANK}
+     return {'closed':s['closed'],'players':[{'name':p['name'],'answered':len(p['answers']),'submitted':p['submitted'],'score':points(p) if p['submitted'] else None,**({'answers':p['answers']} if p['submitted'] else {})} for p in s['players'].values()],'leaderboard':leaderboard(s),'questions':BANK}
     return self.reply(200,state(host_state))
    if method=='POST':
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required',415)
