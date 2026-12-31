@@ -1,0 +1,58 @@
+const app=document.querySelector('#app');
+const cats=['Wait, that happened?!','News or complete BS?','Before the Algorithm'], colors=['pink','blue','green'];
+let state, ix=0, busy=false, review=false, err='', saved='', hostData;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api=async(path,body)=>{const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Try again.');return d};
+const btn=(id,label,cl='')=>'<button id="'+id+'" class="btn '+cl+'">'+label+'</button>';
+const header=(right='')=>'<header><a class="logo" href="/">oh no, it’s 2027!</a>'+right+'</header>';
+const error=()=>err?'<p role="alert" class="error">'+esc(err)+'</p>':'';
+const footer=()=>'<div class="footer">Made for New Year’s Eve · No Googling, please ✷</div>';
+const bind=(id,fn)=>document.getElementById(id)?.addEventListener('click',fn);
+const lock=async fn=>{if(busy)return;busy=true;err='';try{await fn()}catch(e){err=e.message}finally{busy=false;await paint()}};
+async function load(){state=await api('state');if(state.player&&!state.player.submitted){const next=state.questions.findIndex(q=>state.player.answers[q.id]===undefined);ix=next<0?0:next;review=next<0}await paint()}
+function home(){
+ app.innerHTML='<section class="cover"><div class="spark" aria-hidden="true">✷</div><div class="spark right" aria-hidden="true">✧</div><h1>oh no, it’s</h1><div class="year" aria-label="2027"><span>2</span><span>0</span><span>2</span><span>7</span></div><p class="tagline">A very unnecessary NYE quiz!</p></section><div class="paper space"><h2>How much do you remember?</h2><p>21 questions. Play whenever you like tonight. You can change answers until you submit.</p><div class="categories">'+cats.map((c,i)=>'<div class="category '+colors[i]+'"><span aria-hidden="true">'+['★','?!','♡'][i]+'</span>'+esc(c)+'</div>').join('')+'</div><form id="join"><label for="name">Your name / nickname</label><input id="name" maxlength="28" placeholder="e.g. MySpace Tom" required autocomplete="nickname" enterkeyhint="go"><button class="btn wide" type="submit">Let’s play! ↗</button></form>'+error()+'<p class="note center">No Googling. The stakes are embarrassingly low.</p></div>'+footer();
+ document.querySelector('#join').onsubmit=e=>{e.preventDefault();const name=document.querySelector('#name').value;lock(async()=>{await api('join',{name});state=await api('state');ix=0})};
+}
+function play(){
+ const p=state.player, qs=state.questions, count=Object.keys(p.answers).length, q=qs[ix], ci=cats.indexOf(q.category);
+ app.innerHTML=header('<small>'+esc(p.name)+'</small>')+'<div class="line"><strong>'+count+' / 21 answered</strong><small>'+esc(saved||'Progress saved')+'</small></div><nav class="progress" aria-label="Question navigation">'+qs.map((x,i)=>'<button data-jump="'+i+'" aria-label="Question '+(i+1)+(p.answers[x.id]!==undefined?', answered':'')+'" class="'+(p.answers[x.id]!==undefined?'done ':'')+(!review&&i===ix?'current':'')+'"></button>').join('')+'</nav>';
+ if(review){
+ app.innerHTML+='<section class="paper"><h2>Final answer?</h2><p class="note">Tap any question to change your answer. Submission is permanent.</p><div class="review">'+qs.map((x,i)=>'<button class="review-item '+(p.answers[x.id]===undefined?'missing':'')+'" data-jump="'+i+'"><strong>'+ (i+1)+'. '+esc(x.text)+'</strong><span>'+esc(x.options[p.answers[x.id]]??'Not answered')+' · Edit ↗</span></button>').join('')+'</div>'+error()+'<div class="actions">'+btn('submit','Submit all 21 answers','wide')+'</div></section>'+footer();
+ document.getElementById('submit').disabled=count!==21;
+ bind('submit',()=>{if(confirm('Submit all answers? You cannot change them afterward.'))lock(async()=>{const d=await api('submit',{});state.player=d.player})});
+ }else{
+ app.innerHTML+='<section class="paper question"><div class="qtop"><span class="qnumber">#'+(ix+1)+'</span><span class="tag '+colors[ci]+'">'+esc(q.category)+'</span></div><h2>'+esc(q.text)+'</h2><div class="options" role="group" aria-label="Answer choices">'+q.options.map((a,i)=>'<button class="option '+(p.answers[q.id]===i?'chosen':'')+'" data-answer="'+i+'" aria-pressed="'+(p.answers[q.id]===i)+'"><span class="letter">'+String.fromCharCode(65+i)+'</span><span>'+esc(a)+'</span></button>').join('')+'</div>'+error()+'<div class="actions">'+btn('prev','← Back','secondary')+btn('next',ix===20?'Review →':'Next →')+'</div><div class="status center" aria-live="polite">'+esc(saved)+'</div></section><div class="center"><button id="review" class="btn secondary">Review all answers</button></div>'+footer();
+ document.getElementById('prev').disabled=ix===0;
+ bind('prev',()=>{if(busy)return;ix--;saved='';paint();window.scrollTo(0,0)});
+ bind('next',()=>{if(busy)return;if(ix===20)review=true;else ix++;saved='';paint();window.scrollTo(0,0)});
+ bind('review',()=>{if(busy)return;review=true;paint();window.scrollTo(0,0)});
+ document.querySelectorAll('[data-answer]').forEach(b=>b.onclick=()=>lock(async()=>{saved='Saving…';const d=await api('answer',{id:q.id,answer:Number(b.dataset.answer)});state.player=d.player;saved='Saved ✓'}));
+ }
+ document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{if(busy)return;ix=Number(b.dataset.jump);review=false;saved='';paint();window.scrollTo(0,0)});
+}
+async function results(){
+ try{
+ const r=await api('results');const wins=r.leaderboard.filter(p=>p.rank===1);
+ app.innerHTML=header()+'<div class="paper result"><span class="title-sticker">The results are in!</span><h2>And the winner'+(wins.length>1?'s':'')+'…</h2>'+(wins.length?'<div class="winner"><h2>★ '+wins.map(p=>esc(p.name)).join(' &amp; ')+'</h2><p>'+wins[0].score+' / 21 correct</p></div>':'<p>No entries were submitted.</p>')+r.leaderboard.map(p=>'<div class="row"><strong>#'+p.rank+'</strong><span>'+esc(p.name)+'</span><span class="score">'+p.score+'/21</span></div>').join('')+'</div><section class="paper"><h2>The answer key</h2>'+r.questions.map((q,i)=>'<div class="answer"><strong>'+(i+1)+'. '+esc(q.text)+'</strong><span>✓ '+esc(q.options[q.correct])+'</span><p class="note">'+esc(q.explanation)+'</p><a href="'+esc(q.source)+'" target="_blank" rel="noopener noreferrer">Source ↗</a></div>').join('')+'</section>'+footer();
+ }catch(e){app.innerHTML=header()+'<div class="paper space"><h2>Not yet!</h2><p>'+esc(e.message)+'</p><a class="btn" href="/">Back to quiz</a></div>'}
+}
+async function host(){
+ try{hostData=await api('host')}catch(e){app.innerHTML=header()+'<section class="paper"><h2>Host login</h2><form id="hostlogin"><label for="password">Game password</label><input id="password" type="password" required autocomplete="current-password"><button class="btn wide">Open dashboard</button></form>'+error()+'</section>';document.getElementById('hostlogin').onsubmit=e=>{e.preventDefault();const password=document.getElementById('password').value;lock(()=>api('host/login',{password}))};return}
+ const d=hostData,n=d.players.filter(p=>p.submitted).length;
+ app.innerHTML=header('<strong>'+(d.closed?'CLOSED':'OPEN')+'</strong>')+'<section class="paper space"><h2>Party HQ ✷</h2><p>Share this QR code or the game link with your guests.</p><img class="qr" src="/qr" alt="Scan to join the quiz"><p class="center"><a href="/">'+esc(location.origin)+'</a></p>'+btn('copy','Copy game link','secondary wide')+'</section><section class="paper"><h2>Entries</h2><div class="hoststats"><div><strong>'+d.players.length+'</strong>Joined</div><div><strong>'+n+'</strong>Submitted</div><div><strong>'+(d.players.length-n)+'</strong>In progress</div></div>'+ (d.players.length?d.players.slice().sort((a,b)=>(b.score??-1)-(a.score??-1)).map(p=>'<div class="row"><span>'+esc(p.name)+'</span><span class="score">'+(p.submitted?'✓ '+p.score+'/21':p.answered+'/21 answered')+'</span></div>').join(''):'<p>No one has joined yet.</p>')+error()+'<div class="actions">'+btn('refresh','Refresh','secondary')+(d.closed?'<a class="btn" href="/results">Results →</a>':btn('close','Close & reveal','danger'))+'</div></section>'+footer();
+ bind('copy',async()=>{try{await navigator.clipboard.writeText(location.origin);document.getElementById('copy').textContent='Copied ✓'}catch{prompt('Copy this link',location.origin)}});
+ bind('refresh',()=>paint());
+ bind('close',()=>{if(confirm('Close the quiz now? Unsubmitted entries will be excluded and the answer key will become public. This cannot be undone.'))lock(()=>api('host/close',{}))});
+}
+async function paint(){
+ if(location.pathname==='/host')return host();
+ if(location.pathname==='/results')return results();
+ if(!state)return;
+ if(state.closed)return results();
+ if(!state.player)return home();
+ if(state.player.submitted){app.innerHTML=header()+'<div class="paper center space"><div class="hand" style="font-size:4rem">✷</div><h2>You’re locked in!</h2><p>Thanks, '+esc(state.player.name)+'. Your 21 answers are officially submitted. Go enjoy the party.</p><p>Scores are secret until the host closes the quiz.</p>'+btn('check','Check for results','secondary')+'</div>'+footer();bind('check',load);return}
+ play();
+}
+if(location.pathname==='/host'||location.pathname==='/results')paint();else load().catch(e=>{app.innerHTML='<div class="paper"><h2>Hang on…</h2><p>'+esc(e.message)+'</p><a href="/">Retry</a></div>'});
+setInterval(async()=>{if(busy)return;try{if(location.pathname==='/host'){const d=await api('host');if(JSON.stringify(d)!==JSON.stringify(hostData))await paint()}else if(location.pathname==='/'){const s=await api('state');if(s.closed&&!state?.closed){state=s;paint()}}}catch{}},10000);

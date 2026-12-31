@@ -1,0 +1,6 @@
+.env
+bank.json
+*.sqlite*
+__pycache__/
+*.pyc
+make_bank.py
