@@ -5,7 +5,8 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlsplit
 ROOT=Path(__file__).parent
 BANK=json.loads(os.environ.get('QUESTION_BANK') or (ROOT/'bank.json').read_text())
-assert len(BANK)==21 and len({q['id'] for q in BANK})==21
+assert len(BANK)==28 and len({q['id'] for q in BANK})==28
+QUIZ_VERSION='nye-2027-28-v1'
 KEY=os.environ.get('HOST_PASSWORD') or 'local-test-only'
 if os.environ.get('RENDER') and (KEY=='local-test-only' or not os.environ.get('DATABASE_URL')):raise RuntimeError('Set HOST_PASSWORD and DATABASE_URL')
 DB=os.environ.get('DATABASE_URL')
@@ -21,7 +22,16 @@ def sql(c,s,args=()):
 def init():
  with connect() as c:
   sql(c,'CREATE TABLE IF NOT EXISTS quiz_state (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
-  sql(c,'INSERT INTO quiz_state (id,data) VALUES (1,?) ON CONFLICT (id) DO NOTHING',(json.dumps({'closed':False,'players':{}}),))
+  initial={'closed':False,'players':{},'quiz_version':QUIZ_VERSION}
+  sql(c,'INSERT INTO quiz_state (id,data) VALUES (1,?) ON CONFLICT (id) DO NOTHING',(json.dumps(initial),))
+  row=sql(c,'SELECT data FROM quiz_state WHERE id=1'+(' FOR UPDATE' if DB else '')).fetchone()
+  previous=json.loads(row[0])
+  if previous.get('quiz_version')!=QUIZ_VERSION:
+   # Preserve prior game entries privately rather than deleting them.
+   saved=previous.get('archived_quizzes',[])
+   saved.append({k:v for k,v in previous.items() if k!='archived_quizzes'})
+   initial['archived_quizzes']=saved
+   sql(c,'UPDATE quiz_state SET data=? WHERE id=1',(json.dumps(initial),))
 init()
 def state(fn,write=False):
  with connect() as c:
@@ -49,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(content)))
   self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
   self.send_header('Referrer-Policy','no-referrer')
-  self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   if cookie:self.send_header('Set-Cookie',cookie+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800'+('; Secure' if SECURE else ''))
   self.end_headers();self.wfile.write(content)
  def cookies(self):
@@ -140,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
        require(type(qid)==int and type(i)==int and any(q['id']==qid and 0<=i<len(q['options']) for q in BANK),'Invalid answer.')
        p['answers'][str(qid)]=i
       else:
-       require(len(p['answers'])==len(BANK),'Finish all 21 questions first.')
+       require(len(p['answers'])==len(BANK),'Finish all 28 questions first.')
        p['submitted']=True
       return {'player':p}
      return self.reply(200,state(update,True))
