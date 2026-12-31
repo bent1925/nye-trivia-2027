@@ -41,6 +41,8 @@ def state(fn,write=False):
   if write:sql(c,'UPDATE quiz_state SET data=? WHERE id=1',(json.dumps(s),))
   return result
 def points(p):return sum(p['answers'].get(str(q['id']))==q['correct'] for q in BANK)
+def player_view(p):
+ return {**p,'score':points(p)} if p and p['submitted'] else p
 def leaderboard(s):
  rows=sorted([{'name':p['name'],'score':points(p)} for p in s['players'].values() if p['submitted']],key=lambda p:(-p['score'],p['name'].casefold()))
  for i,r in enumerate(rows):r['rank']=i+1 if i==0 or r['score']!=rows[i-1]['score'] else rows[i-1]['rank']
@@ -79,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
  def handle_route(self,method):
   path=urlsplit(self.path).path
   try:
-   if method=='GET' and path in ('/','/host','/results'):
+   if method=='GET' and path in ('/','/host','/results','/leaderboard'):
     return self.reply(200,(ROOT/'public/index.html').read_bytes(),'text/html; charset=utf-8')
    if method=='GET' and path=='/chewy.woff2':
     return self.reply(200,(ROOT/'public/chewy.woff2').read_bytes(),'font/woff2')
@@ -97,17 +99,20 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/state':
     def get(s):
      p=s['players'].get(self.cookies().get('player',''))
-     return {'closed':s['closed'],'player':p,'questions':PUB}
+     return {'closed':s['closed'],'player':player_view(p),'questions':PUB}
     return self.reply(200,state(get))
    if method=='GET' and path=='/api/results':
     def result(s):
-     require(s['closed'],'Results are sealed until the host closes the quiz.',403)
-     return {'leaderboard':leaderboard(s),'questions':BANK}
+     result={'closed':s['closed'],'leaderboard':leaderboard(s)}
+     p=s['players'].get(self.cookies().get('player',''))
+     if p and p['submitted']:result['your_score']=points(p)
+     if s['closed']:result['questions']=BANK
+     return result
     return self.reply(200,state(result))
    if method=='GET' and path=='/api/host':
     require(self.host(),'Host login required',401)
     def host_state(s):
-     return {'closed':s['closed'],'players':[{'name':p['name'],'answered':len(p['answers']),'submitted':p['submitted'],'score':points(p) if p['submitted'] else None} for p in s['players'].values()],'leaderboard':leaderboard(s)}
+     return {'closed':s['closed'],'players':[{'name':p['name'],'answered':len(p['answers']),'submitted':p['submitted'],'score':points(p) if p['submitted'] else None} for p in s['players'].values()],'leaderboard':leaderboard(s),'questions':BANK}
     return self.reply(200,state(host_state))
    if method=='POST':
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json','JSON required',415)
@@ -152,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
       else:
        require(len(p['answers'])==len(BANK),'Finish all 28 questions first.')
        p['submitted']=True
-      return {'player':p}
+      return {'player':player_view(p)}
      return self.reply(200,state(update,True))
    raise Problem(404,'Not found')
   except Problem as e:self.reply(e.status,{'error':e.msg})
